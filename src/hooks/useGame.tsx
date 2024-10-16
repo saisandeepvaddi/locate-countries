@@ -111,6 +111,7 @@ function useGame() {
           title: "Correct!",
           description: "You found the country!",
           variant: "default",
+          duration: 1000,
         });
 
         setCorrectCountries((prev) => {
@@ -131,12 +132,14 @@ function useGame() {
           title: "Incorrect!",
           description: "Try again!",
           variant: "destructive",
+          duration: 1000,
         });
         if (nextAttempts >= maxAttempts) {
           toast({
             title: "Incorrect!",
             description: "Moving to the correct country...",
             variant: "destructive",
+            duration: 1000,
           });
           moveToCountry();
           setErrorCountries((prev) => {

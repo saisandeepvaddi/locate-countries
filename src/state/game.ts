@@ -1,8 +1,9 @@
 import { getCountriesBySet } from "@/lib/utils";
 import { atom } from "jotai";
+import { MapGeoJSONFeature } from "react-map-gl/dist/esm/types";
 import { Country } from "../lib/countries";
 
-export type CountryProperties = any; // GeoJSONFeature['properties'];
+export type CountryProperties = MapGeoJSONFeature["properties"];
 
 export type CountryQuestion = {
   name: string;
