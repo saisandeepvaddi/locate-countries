@@ -12,7 +12,9 @@ import { RegionSet, questionSetAtom } from "@/state/game";
 import { useAtom } from "jotai";
 
 function QuestionSetSelect() {
-  const regions = Object.values(RegionSet);
+  const regions = Object.values(RegionSet).filter(
+    (region) => region !== RegionSet.ERRORS,
+  );
   const { resetGame } = useGame();
   const [questionSet, setQuestionSet] = useAtom(questionSetAtom);
 
@@ -21,7 +23,7 @@ function QuestionSetSelect() {
       value={questionSet}
       onValueChange={(value) => {
         setQuestionSet(value as RegionSet);
-        resetGame();
+        resetGame(value as RegionSet);
       }}
     >
       <SelectTrigger className="bg-slate-950 text-white sm:w-[280px]">

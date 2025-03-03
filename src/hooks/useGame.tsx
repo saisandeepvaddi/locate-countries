@@ -1,33 +1,32 @@
 import {
-  attemptsAtom,
-  correctCountriesAtom,
+  availableCountriesForSetAtom,
   CountryProperties,
-  errorCountriesAtom,
-  isPlayingAtom,
-  maxAttemptsAtom,
+  GameState,
+  gameStateAtom,
+  initialGameState,
+  questionSetAtom,
 } from "@/state/game";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 // import { LngLatLike } from 'mapbox-gl';
-import { useCallback, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { countries } from "@/lib/countries";
+import { getCountriesBySet, getCountryByIso } from "@/lib/utils";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LngLatLike, MapRef } from "react-map-gl";
 import { toast } from "./use-toast";
-import useCountries from "./useCountries";
 
+const pickARandomCountry = (gameState: GameState) => {
+  const { pendingCountries } = gameState;
+
+  const randomCountry =
+    pendingCountries[Math.floor(Math.random() * pendingCountries.length)];
+  return randomCountry;
+};
 function useGame() {
-  const [isPlaying, setIsPlaying] = useAtom(isPlayingAtom);
-  const [attempts, setAttempts] = useAtom(attemptsAtom);
-  const maxAttempts = useAtomValue(maxAttemptsAtom);
-  const {
-    selectRandomCountry,
-    questionLocation,
-    countries,
-    playedCountries,
-    countrySet,
-  } = useCountries();
-  const setCorrectCountries = useSetAtom(correctCountriesAtom);
-  const setErrorCountries = useSetAtom(errorCountriesAtom);
+  const [gameState, setGameState] = useAtom(gameStateAtom);
 
   const mapRef = useRef<MapRef>(null);
+  const availableCountriesForSet = useAtomValue(availableCountriesForSetAtom);
   const [lastClickedCountry, setLastClickedCountry] = useState<string | null>(
     null,
   );
@@ -35,44 +34,40 @@ function useGame() {
     mapRef.current = ref;
   }, []);
 
+  const questionSet = useAtomValue(questionSetAtom);
+
   const getMapRef = useCallback(() => mapRef.current, []);
 
   const resetGame = useCallback(() => {
-    setAttempts(0);
-    setCorrectCountries([]);
-    setErrorCountries([]);
-    selectRandomCountry();
-  }, [
-    selectRandomCountry,
-    setAttempts,
-    setCorrectCountries,
-    setErrorCountries,
-  ]);
+    const availableCountries = getCountriesBySet(questionSet, 2);
+    const newGame: GameState = {
+      ...initialGameState,
+      pendingCountries: availableCountries,
+    };
+    const randomCountry = pickARandomCountry(newGame);
+    newGame.countryInQuestion = randomCountry;
+    setGameState(newGame);
+  }, [setGameState, questionSet]);
 
-  const shuffleQuestion = () => {
-    selectRandomCountry();
-  };
+  useEffect(() => {
+    resetGame();
+  }, [questionSet]);
 
   const toggleGamePlay = () => {
-    setIsPlaying(!isPlaying);
-    if (!isPlaying) {
-      resetGame();
-    }
+    setGameState((prev) => ({ ...prev, isPlaying: !prev.isPlaying }));
   };
 
   const startGame = () => {
-    setIsPlaying(true);
+    setGameState((prev) => ({ ...prev, isPlaying: true }));
   };
 
-  const endGame = (autoRestart: boolean = false) => {
-    setIsPlaying(false);
-    if (autoRestart) {
-      resetGame();
-    }
+  const endGame = () => {
+    setGameState((prev) => ({ ...prev, isPlaying: false }));
   };
 
   const moveToCountry = useCallback(() => {
-    if (!questionLocation) {
+    const { countryInQuestion } = gameState;
+    if (!countryInQuestion) {
       console.error("No country selected");
       return;
     }
@@ -81,9 +76,7 @@ function useGame() {
       console.error("No map found");
       return;
     }
-    const countryData = Object.values(countries).find(
-      (c) => c.iso_3166_1 === questionLocation.iso_3166_1,
-    );
+    const countryData = getCountryByIso(countryInQuestion.iso_3166_1);
 
     if (countryData && map) {
       const [minLng, minLat, maxLng, maxLat] = countryData.bbox;
@@ -97,44 +90,75 @@ function useGame() {
         essential: true,
       });
     }
-  }, [questionLocation, mapRef, countries]);
+  }, [mapRef]);
+
+  useEffect(() => {
+    const { isPlaying, correctCountries, errorCountries, pendingCountries } =
+      gameState;
+    if (isPlaying && pendingCountries.length === 0) {
+      endGame();
+      const { dismiss } = toast({
+        title: "Finished!",
+        description: `You finished the game! You got ${correctCountries.length} out of ${availableCountriesForSet.length} correct.`,
+        variant: "default",
+        duration: 5000,
+        action: (
+          <div className="flex gap-2">
+            <Button
+              size={"sm"}
+              onClick={() => {
+                resetGame();
+                startGame();
+                dismiss();
+              }}
+            >
+              Play again
+            </Button>
+            {errorCountries.length > 0 && (
+              <Button
+                size={"sm"}
+                onClick={() => {
+                  startGame();
+                  dismiss();
+                }}
+              >
+                Try with missed
+              </Button>
+            )}
+          </div>
+        ),
+      });
+    }
+  }, [availableCountriesForSet, endGame, gameState.isPlaying]);
 
   const checkAnswer = useCallback(
     (clickedCountry: string) => {
-      if (!questionLocation) {
+      const { countryInQuestion } = gameState;
+      if (!countryInQuestion) {
         console.error("No country selected");
         return;
       }
 
-      if (clickedCountry === questionLocation.iso_3166_1) {
+      const nextGameState = { ...gameState };
+
+      const clickedCountryData = countries[clickedCountry];
+
+      const isCorrectAnswer = clickedCountry === countryInQuestion.iso_3166_1;
+
+      if (isCorrectAnswer) {
+        nextGameState.correctCountries.push(clickedCountryData);
         toast({
           title: "Correct!",
           description: "You found the country!",
           variant: "default",
           duration: 1000,
         });
-
-        setCorrectCountries((prev) => {
-          const updatedCorrectCountries = [
-            ...prev,
-            questionLocation.iso_3166_1,
-          ];
-          setTimeout(() => {
-            selectRandomCountry();
-            setAttempts(0);
-          }, 0);
-          return updatedCorrectCountries;
-        });
       } else {
-        const nextAttempts = attempts + 1;
-        setAttempts(nextAttempts);
-        toast({
-          title: "Incorrect!",
-          description: "Try again!",
-          variant: "destructive",
-          duration: 1000,
-        });
-        if (nextAttempts >= maxAttempts) {
+        nextGameState.errorCountries.push(clickedCountryData);
+        const nextAttempts = nextGameState.attempts + 1;
+        nextGameState.attempts = nextAttempts;
+        if (nextAttempts >= nextGameState.maxAttempts) {
+          nextGameState.attempts = 0;
           toast({
             title: "Incorrect!",
             description: "Moving to the correct country...",
@@ -142,29 +166,25 @@ function useGame() {
             duration: 1000,
           });
           moveToCountry();
-          setErrorCountries((prev) => {
-            const updatedErrorCountries = [
-              ...prev,
-              questionLocation.iso_3166_1,
-            ];
-            setTimeout(() => {
-              selectRandomCountry();
-              setAttempts(0);
-            }, 0);
-            return updatedErrorCountries;
+        } else {
+          toast({
+            title: "Incorrect!",
+            description: "Try again!",
+            variant: "destructive",
+            duration: 1000,
           });
         }
       }
+      nextGameState.pendingCountries = nextGameState.pendingCountries.filter(
+        (c) => c.iso_3166_1 !== clickedCountry,
+      );
+
+      const nextQuestionLocation = pickARandomCountry(nextGameState);
+      nextGameState.countryInQuestion = nextQuestionLocation;
+
+      setGameState(nextGameState);
     },
-    [
-      questionLocation,
-      selectRandomCountry,
-      setAttempts,
-      setCorrectCountries,
-      attempts,
-      moveToCountry,
-      setErrorCountries,
-    ],
+    [gameState, setGameState, moveToCountry, pickARandomCountry],
   );
 
   const onCountryClick = useCallback(
@@ -180,23 +200,24 @@ function useGame() {
   );
 
   return {
-    attempts,
-    isPlaying,
-    setAttempts,
+    attempts: gameState.attempts,
+    isPlaying: gameState.isPlaying,
+    setAttempts: (attempts: number) => setGameState({ ...gameState, attempts }),
     resetGame,
     toggleGamePlay,
     startGame,
     endGame,
-    questionLocation: questionLocation,
-    shuffleQuestion,
+    questionLocation: gameState.countryInQuestion,
     mapRef,
     getMapRef,
     setMapRef,
     onCountryClick,
-    playedLocations: playedCountries,
-    availableLocations: countrySet,
+    playedLocations: gameState.correctCountries,
+    availableLocations: gameState.pendingCountries,
     lastClickedCountry,
     setLastClickedCountry,
+    gameState,
+    setGameState,
   };
 }
 
